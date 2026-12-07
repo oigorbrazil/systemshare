@@ -2,7 +2,22 @@
 
 Mantém uma pasta igual em dois PCs (Windows ↔ macOS ↔ Linux), direto pela rede, sem nuvem.
 
-## Uso
+## App (Tauri)
+
+```
+cargo run -p espelho-app          # rodar em desenvolvimento
+cargo install tauri-cli; cd app; cargo tauri build   # gerar o instalador (.msi/.exe, .dmg)
+```
+
+Uma janela só: estado (este PC ↔ outro PC), pasta, atividade recente e, em **Configuração**, pasta, papel
+("Espera o outro PC" ou "Conecta no outro PC"), endereço e senha (com botão para gerar uma). Em português e inglês.
+
+- Fechar a janela só esconde: o app continua na **bandeja** sincronizando. Clique no ícone para abrir; "Sair" encerra.
+- A configuração fica em `%APPDATA%app.espelho.syncconfig.json` (macOS: `~/Library/Application Support/app.espelho.sync/`).
+  Se ela existe, o app já começa sincronizando ao abrir.
+- A UI é HTML/CSS/JS puro em `app/ui/`; abrir `index.html?demo=sincronizado` num navegador mostra dados de exemplo.
+
+## Linha de comando
 
 No PC que fica esperando (ex.: o Mac):
 
@@ -55,4 +70,5 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
    pediriam usar os caminhos do evento do watcher.
 4. Pastas vazias não são sincronizadas; colisões só de maiúsculas/minúsculas não são detectadas.
 5. Só dois PCs, IP manual (sem descoberta mDNS), sem acesso pela internet (relay).
-6. Sem interface gráfica (planejado: Tauri com ícone na bandeja).
+6. A senha fica em texto puro no `config.json` do app (próximo passo: cofre do sistema — Credential Manager/Keychain).
+7. O app ainda não foi testado num Mac de verdade; não abre sozinho com o sistema.

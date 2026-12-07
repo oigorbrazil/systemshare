@@ -212,7 +212,7 @@ impl Index {
             let item = match item {
                 Ok(i) => i,
                 Err(err) => {
-                    eprintln!("aviso: não consegui ler {err}");
+                    crate::say!("aviso: não consegui ler {err}");
                     continue;
                 }
             };
@@ -245,7 +245,7 @@ impl Index {
             let (hash, blocks) = match chunk_file(item.path()) {
                 Ok(h) => h,
                 Err(err) => {
-                    eprintln!("aviso: não consegui ler {rel}: {err}");
+                    crate::say!("aviso: não consegui ler {rel}: {err}");
                     continue;
                 }
             };

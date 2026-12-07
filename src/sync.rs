@@ -73,7 +73,7 @@ pub fn plan(
     out
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct Stats {
     pub received: usize,
     pub sent: usize,
@@ -295,7 +295,7 @@ fn recv_files(
         let rel = match conn.recv()? {
             Msg::Done => return Ok(()),
             Msg::FileMissing { path } => {
-                println!("  ~ {path}: mudou no outro PC durante a rodada, fica para a próxima");
+                crate::say!("  ~ {path}: mudou no outro PC durante a rodada, fica para a próxima");
                 stats.skipped += 1;
                 continue;
             }
@@ -342,10 +342,10 @@ fn recv_files(
             Err(anyhow::anyhow!("pedaços mudaram durante a rodada, fica para a próxima"))
         };
         match result {
-            Ok(()) if reused > 0 => println!("  ↓ {rel} ({}% reaproveitado)", reused * 100 / (net + reused)),
-            Ok(()) => println!("  ↓ {rel}"),
+            Ok(()) if reused > 0 => crate::say!("  ↓ {rel} ({}% reaproveitado)", reused * 100 / (net + reused)),
+            Ok(()) => crate::say!("  ↓ {rel}"),
             Err(err) => {
-                println!("  ! {rel}: {err:#}");
+                crate::say!("  ! {rel}: {err:#}");
                 stats.skipped += 1;
             }
         }
@@ -368,7 +368,7 @@ fn place_file(root: &Path, idx: &mut Index, p: &Planned, rel: &str, tmp: &Path, 
             let copy = conflict_path(&path, &idx.device);
             fs::rename(&path, &copy)?;
             let name = copy.file_name().unwrap_or_default().to_string_lossy();
-            println!("  ! conflito em {rel}: a versão deste PC foi guardada como \"{name}\"");
+            crate::say!("  ! conflito em {rel}: a versão deste PC foi guardada como \"{name}\"");
             stats.conflicts += 1;
         } else {
             trash(root, rel, &path)?;
@@ -415,13 +415,13 @@ fn apply_local(root: &Path, idx: &mut Index, planned: &BTreeMap<String, Planned>
                     continue;
                 }
                 if let Err(err) = trash(root, rel, &path) {
-                    println!("  ! {rel}: não consegui apagar: {err}");
+                    crate::say!("  ! {rel}: não consegui apagar: {err}");
                     stats.skipped += 1;
                     continue;
                 }
                 prune_empty_parents(root, &path);
                 idx.files.insert(rel.clone(), Entry { vv, ..p.remote.clone() });
-                println!("  ✕ {rel}");
+                crate::say!("  ✕ {rel}");
                 stats.deleted += 1;
             }
             Action::Download { .. } => {}
@@ -435,7 +435,7 @@ pub fn sync_round(conn: &mut Conn, root: &Path, their_device: &str) -> Result<St
     let mut idx = Index::load(root)?;
     let changed = idx.scan(root)?;
     if changed > 0 {
-        println!("  {changed} mudança(s) local(is) detectada(s)");
+        crate::say!("  {changed} mudança(s) local(is) detectada(s)");
     }
     idx.save(root)?;
 
@@ -451,7 +451,7 @@ pub fn sync_round(conn: &mut Conn, root: &Path, their_device: &str) -> Result<St
     let mut requested = BTreeMap::new();
     for (rel, p) in planned.iter().filter(|(_, p)| matches!(p.action, Action::Download { .. })) {
         if safe_join(root, rel).is_none() || (cfg!(windows) && invalid_on_windows(rel)) {
-            println!("  ! {rel}: nome não permitido neste sistema, ignorado");
+            crate::say!("  ! {rel}: nome não permitido neste sistema, ignorado");
             continue;
         }
         let missing: Vec<u32> = p
