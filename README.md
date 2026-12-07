@@ -33,13 +33,17 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
   - mesmo conteúdo → só ajusta a versão.
 - **Segurança dos dados**: escrita em arquivo temporário + rename, hash conferido antes de aplicar, arquivo que
   mudou durante a rodada é adiado, e tudo que é sobrescrito ou apagado vai para `.espelho/lixeira/`.
-- **Pareamento**: desafio-resposta com chave derivada da senha (BLAKE3). A senha nunca trafega.
+- **Criptografia** (`secure.rs`): Noise `NNpsk0_25519_ChaChaPoly_BLAKE2s`. Chaves efêmeras X25519 a cada rodada
+  (sigilo futuro) misturadas com uma chave pré-compartilhada derivada da senha por **Argon2id**. Quem não sabe a
+  senha não completa o handshake; todo o tráfego (índice, nomes e conteúdo) vai cifrado com ChaCha20-Poly1305,
+  e quadros adulterados, repetidos ou fora de ordem são recusados. A senha nunca trafega.
 - **Ignorados**: `.espelho`, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`.
   Nomes inválidos no Windows são recusados ao receber no Windows. Caminhos com `..` são rejeitados.
 
 ## Limitações conhecidas (próximas etapas)
 
-1. O tráfego **não é criptografado** (só autenticado): use em rede de confiança ou VPN até entrar Noise/QUIC.
+1. A segurança depende da força da senha: quem capturar um handshake pode tentar adivinhá-la offline (o Argon2id
+   torna isso caro, não impossível). Próximo passo: chaves fixas por dispositivo (Noise XX) com pareamento por QR.
 2. Envia o arquivo inteiro (ainda sem blocos/delta) e sem compressão.
 3. Varredura periódica (`--intervalo`), ainda sem watcher do sistema.
 4. Pastas vazias não são sincronizadas; colisões só de maiúsculas/minúsculas não são detectadas.

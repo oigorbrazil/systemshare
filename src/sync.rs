@@ -5,6 +5,7 @@ use crate::index::{
     safe_join,
 };
 use crate::protocol::{self, Msg};
+use crate::secure::{self, SecureReader, SecureWriter};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::fs;
@@ -142,8 +143,9 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 struct Conn {
-    r: BufReader<TcpStream>,
-    w: BufWriter<TcpStream>,
+    r: BufReader<SecureReader>,
+    /// Já agrupa os dados em quadros de até 64 KiB, então dispensa BufWriter.
+    w: SecureWriter,
     initiator: bool,
 }
 
@@ -163,24 +165,13 @@ impl Conn {
     }
 }
 
-fn authenticate(conn: &mut Conn, key: &[u8; 32], device: &str) -> Result<String> {
-    let my_nonce = index::random_nonce();
-    let Msg::Hello { device: their_device, nonce: their_nonce } =
-        conn.exchange(&Msg::Hello { device: device.to_string(), nonce: my_nonce.clone() })?
-    else {
+/// A senha já foi verificada no handshake Noise; aqui só trocamos os IDs.
+fn hello(conn: &mut Conn, device: &str) -> Result<String> {
+    let Msg::Hello { device: their_device } = conn.exchange(&Msg::Hello { device: device.to_string() })? else {
         bail!("esperava Hello");
     };
     if their_device == device {
         bail!("o outro lado tem o mesmo ID de dispositivo (pasta copiada com .espelho?)");
-    }
-    let mine = protocol::proof(key, &their_nonce, device);
-    let Msg::Proof { mac } = conn.exchange(&Msg::Proof { mac: mine })? else {
-        bail!("esperava Proof");
-    };
-    let expected = blake3::Hash::from_hex(protocol::proof(key, &my_nonce, &their_device))?;
-    // Comparação de blake3::Hash é em tempo constante.
-    if blake3::Hash::from_hex(&mac).ok() != Some(expected) {
-        bail!("senha de pareamento diferente");
     }
     Ok(their_device)
 }
@@ -338,14 +329,15 @@ fn apply_local(root: &Path, idx: &mut Index, planned: &BTreeMap<String, Planned>
 }
 
 /// Uma rodada completa: autentica, escaneia, troca índices, transfere e grava.
-pub fn session(stream: TcpStream, root: &Path, key: &[u8; 32], initiator: bool) -> Result<Stats> {
+pub fn session(stream: TcpStream, root: &Path, psk: &[u8; 32], initiator: bool) -> Result<Stats> {
     stream.set_read_timeout(Some(Duration::from_secs(120)))?;
     stream.set_write_timeout(Some(Duration::from_secs(120)))?;
     stream.set_nodelay(true)?;
-    let mut conn = Conn { r: BufReader::new(stream.try_clone()?), w: BufWriter::new(stream), initiator };
+    let (reader, writer) = secure::handshake(stream, psk, initiator)?;
+    let mut conn = Conn { r: BufReader::with_capacity(64 * 1024, reader), w: writer, initiator };
 
     let mut idx = Index::load(root)?;
-    let their_device = authenticate(&mut conn, key, &idx.device)?;
+    let their_device = hello(&mut conn, &idx.device)?;
     let changed = idx.scan(root)?;
     if changed > 0 {
         println!("  {changed} mudança(s) local(is) detectada(s)");

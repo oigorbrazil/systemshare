@@ -6,6 +6,7 @@
 
 mod index;
 mod protocol;
+mod secure;
 mod sync;
 
 use anyhow::{Context, Result, bail};
@@ -53,7 +54,7 @@ fn key(args: &Args) -> Result<[u8; 32]> {
     if secret.len() < 8 {
         bail!("use uma chave com pelo menos 8 caracteres");
     }
-    Ok(protocol::derive_key(secret))
+    secure::derive_psk(secret)
 }
 
 fn report(peer: &str, stats: &sync::Stats) {

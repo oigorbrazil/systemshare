@@ -1,5 +1,6 @@
 //! Mensagens trocadas entre os dois PCs: quadro de 4 bytes (tamanho) + JSON.
 //! O conteúdo de um arquivo vem logo depois da mensagem `File`, em bytes crus.
+//! Tudo isso trafega dentro do canal cifrado de `secure`.
 
 use crate::index::Entry;
 use anyhow::{Result, bail};
@@ -12,8 +13,7 @@ const MAX_FRAME: u32 = 256 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "tipo")]
 pub enum Msg {
-    Hello { device: String, nonce: String },
-    Proof { mac: String },
+    Hello { device: String },
     Index { files: BTreeMap<String, Entry> },
     Want { paths: Vec<String> },
     File { path: String, size: u64 },
@@ -38,17 +38,4 @@ pub fn recv<R: Read>(r: &mut R) -> Result<Msg> {
     let mut body = vec![0u8; len as usize];
     r.read_exact(&mut body)?;
     Ok(serde_json::from_slice(&body)?)
-}
-
-/// Chave de 32 bytes derivada da senha de pareamento.
-pub fn derive_key(secret: &str) -> [u8; 32] {
-    blake3::derive_key("espelho v1 pareamento", secret.as_bytes())
-}
-
-/// Prova de que conhecemos a senha, amarrada ao nonce do outro lado.
-pub fn proof(key: &[u8; 32], their_nonce: &str, my_device: &str) -> String {
-    let mut data = their_nonce.as_bytes().to_vec();
-    data.push(0);
-    data.extend_from_slice(my_device.as_bytes());
-    blake3::keyed_hash(key, &data).to_hex().to_string()
 }
