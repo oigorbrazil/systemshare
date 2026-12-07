@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 const PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
 /// Amarra o handshake à versão do protocolo: versões diferentes não se conectam.
-const PROLOGUE: &[u8] = b"espelho protocolo v2";
+const PROLOGUE: &[u8] = b"espelho protocolo v3";
 const MAX_NOISE_MSG: usize = 65_535;
 const TAG_LEN: usize = 16;
 /// Maior pedaço de texto puro que cabe num quadro Noise.

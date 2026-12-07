@@ -4,12 +4,12 @@ use crate::index::{
     self, Entry, Index, META_DIR, VvOrder, compare, invalid_on_windows, merge, mtime_ms, now_ms,
     safe_join,
 };
-use crate::protocol::{self, Msg};
+use crate::protocol::{self, Mode, Msg, WantFile};
 use crate::secure::{self, SecureReader, SecureWriter};
 use anyhow::{Context, Result, bail};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -80,6 +80,10 @@ pub struct Stats {
     pub deleted: usize,
     pub conflicts: usize,
     pub skipped: usize,
+    /// Bytes que vieram pela rede, que já existiam aqui, e que foram enviados.
+    pub bytes_received: u64,
+    pub bytes_reused: u64,
+    pub bytes_sent: u64,
 }
 
 /// O disco ainda está como o índice diz? Se não, alguém mexeu durante a rodada:
@@ -142,7 +146,7 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-struct Conn {
+pub struct Conn {
     r: BufReader<SecureReader>,
     /// Já agrupa os dados em quadros de até 64 KiB, então dispensa BufWriter.
     w: SecureWriter,
@@ -150,115 +154,208 @@ struct Conn {
 }
 
 impl Conn {
+    pub fn send(&mut self, msg: &Msg) -> Result<()> {
+        protocol::send(&mut self.w, msg)?;
+        self.w.flush()?;
+        Ok(())
+    }
+
+    pub fn recv(&mut self) -> Result<Msg> {
+        protocol::recv(&mut self.r)
+    }
+
     /// Troca uma mensagem em ordem fixa (quem conectou fala primeiro), sem deadlock.
     fn exchange(&mut self, msg: &Msg) -> Result<Msg> {
         if self.initiator {
-            protocol::send(&mut self.w, msg)?;
-            self.w.flush()?;
-            protocol::recv(&mut self.r)
+            self.send(msg)?;
+            self.recv()
         } else {
-            let theirs = protocol::recv(&mut self.r)?;
-            protocol::send(&mut self.w, msg)?;
-            self.w.flush()?;
+            let theirs = self.recv()?;
+            self.send(msg)?;
             Ok(theirs)
         }
     }
 }
 
-/// A senha já foi verificada no handshake Noise; aqui só trocamos os IDs.
-fn hello(conn: &mut Conn, device: &str) -> Result<String> {
-    let Msg::Hello { device: their_device } = conn.exchange(&Msg::Hello { device: device.to_string() })? else {
+/// Abre o canal cifrado e troca IDs. A senha já foi verificada no handshake Noise.
+/// Devolve a conexão, o ID do outro PC e o modo que ele pediu.
+pub fn open(stream: TcpStream, psk: &[u8; 32], initiator: bool, device: &str, mode: Mode) -> Result<(Conn, String, Mode)> {
+    stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
+    stream.set_nodelay(true)?;
+    let (reader, writer) = secure::handshake(stream, psk, initiator)?;
+    let mut conn = Conn { r: BufReader::with_capacity(64 * 1024, reader), w: writer, initiator };
+    let Msg::Hello { device: their_device, mode: their_mode } =
+        conn.exchange(&Msg::Hello { device: device.to_string(), mode })?
+    else {
         bail!("esperava Hello");
     };
     if their_device == device {
         bail!("o outro lado tem o mesmo ID de dispositivo (pasta copiada com .espelho?)");
     }
-    Ok(their_device)
+    Ok((conn, their_device, their_mode))
 }
 
-fn send_files(conn: &mut Conn, root: &Path, idx: &Index, wanted: &[String], stats: &mut Stats) -> Result<()> {
-    for rel in wanted {
-        let entry = idx.files.get(rel).filter(|e| !e.deleted);
+/// Onde achar localmente um pedaço pelo hash: arquivo e posição.
+type BlockMap = HashMap<String, (PathBuf, u64)>;
+
+fn local_blocks(root: &Path, idx: &Index) -> BlockMap {
+    let mut map = HashMap::new();
+    for (rel, e) in idx.files.iter().filter(|(_, e)| !e.deleted) {
+        let Some(path) = safe_join(root, rel) else { continue };
+        let mut offset = 0u64;
+        for b in &e.blocks {
+            map.entry(b.hash.clone()).or_insert_with(|| (path.clone(), offset));
+            offset += u64::from(b.size);
+        }
+    }
+    map
+}
+
+fn send_files(conn: &mut Conn, root: &Path, idx: &Index, wanted: &[WantFile], stats: &mut Stats) -> Result<()> {
+    for want in wanted {
+        let entry = idx.files.get(&want.path).filter(|e| !e.deleted);
+        // Só envia se o disco ainda está como no índice que o outro lado recebeu.
         let file = entry.and_then(|e| {
-            let path = safe_join(root, rel)?;
-            let f = fs::File::open(path).ok()?;
-            (f.metadata().ok()?.len() == e.size).then_some((f, e.size))
+            let path = safe_join(root, &want.path)?;
+            let f = fs::File::open(&path).ok()?;
+            let meta = f.metadata().ok()?;
+            let valid = meta.len() == e.size
+                && mtime_ms(&meta) == e.mtime
+                && want.blocks.windows(2).all(|w| w[0] < w[1])
+                && want.blocks.iter().all(|&i| (i as usize) < e.blocks.len());
+            valid.then_some((f, e))
         });
-        let Some((file, size)) = file else {
-            protocol::send(&mut conn.w, &Msg::FileMissing { path: rel.clone() })?;
+        let Some((file, entry)) = file else {
+            conn.send(&Msg::FileMissing { path: want.path.clone() })?;
             continue;
         };
-        protocol::send(&mut conn.w, &Msg::File { path: rel.clone(), size })?;
-        let copied = io::copy(&mut file.take(size), &mut conn.w)?;
-        if copied < size {
-            // O arquivo encolheu no meio do envio: completa com zeros para manter o
-            // quadro; o hash não vai bater e o outro lado descarta.
-            io::copy(&mut io::repeat(0).take(size - copied), &mut conn.w)?;
+        protocol::send(&mut conn.w, &Msg::FileBlocks { path: want.path.clone() })?;
+        let offsets: Vec<u64> = entry
+            .blocks
+            .iter()
+            .scan(0u64, |acc, b| {
+                let start = *acc;
+                *acc += u64::from(b.size);
+                Some(start)
+            })
+            .collect();
+        let mut file = file;
+        let mut buf = Vec::new();
+        for &i in &want.blocks {
+            let size = entry.blocks[i as usize].size as usize;
+            buf.resize(size, 0);
+            // Se o arquivo mudou no meio do envio, completa com zeros para manter o
+            // quadro; o hash não vai bater e o outro lado descarta o arquivo.
+            let ok = file.seek(SeekFrom::Start(offsets[i as usize])).is_ok() && file.read_exact(&mut buf).is_ok();
+            if !ok {
+                buf.fill(0);
+            }
+            conn.w.write_all(&buf)?;
+            stats.bytes_sent += size as u64;
         }
         stats.sent += 1;
     }
-    protocol::send(&mut conn.w, &Msg::Done)?;
-    conn.w.flush()?;
-    Ok(())
+    conn.send(&Msg::Done)
 }
 
+/// Lê um pedaço de um arquivo local e confere se ainda é o pedaço esperado.
+fn read_local_block(
+    handles: &mut HashMap<PathBuf, fs::File>,
+    source: &(PathBuf, u64),
+    buf: &mut [u8],
+    expected: &str,
+) -> bool {
+    let (path, offset) = source;
+    if !handles.contains_key(path) {
+        match fs::File::open(path) {
+            Ok(f) => {
+                handles.insert(path.clone(), f);
+            }
+            Err(_) => return false,
+        }
+    }
+    let f = handles.get_mut(path).unwrap();
+    f.seek(SeekFrom::Start(*offset)).is_ok() && f.read_exact(buf).is_ok() && index::block_hash(buf) == expected
+}
+
+#[allow(clippy::too_many_arguments)]
 fn recv_files(
     conn: &mut Conn,
     root: &Path,
     idx: &mut Index,
     planned: &BTreeMap<String, Planned>,
+    requested: &BTreeMap<String, Vec<u32>>,
+    blocks: &BlockMap,
     stats: &mut Stats,
 ) -> Result<()> {
     let tmp_dir = root.join(META_DIR).join("tmp");
     fs::create_dir_all(&tmp_dir)?;
     loop {
-        let (rel, size) = match protocol::recv(&mut conn.r)? {
+        let rel = match conn.recv()? {
             Msg::Done => return Ok(()),
             Msg::FileMissing { path } => {
                 println!("  ~ {path}: mudou no outro PC durante a rodada, fica para a próxima");
                 stats.skipped += 1;
                 continue;
             }
-            Msg::File { path, size } => (path, size),
+            Msg::FileBlocks { path } => path,
             other => bail!("mensagem inesperada: {other:?}"),
         };
+        // Sem saber quais pedaços vêm, não dá para continuar lendo a conexão.
+        let (Some(want), Some(p)) = (requested.get(&rel), planned.get(&rel)) else {
+            bail!("o outro PC mandou um arquivo não pedido: {rel}");
+        };
+        let want: HashSet<u32> = want.iter().copied().collect();
         let tmp = tmp_dir.join(format!("{}.part", index::random_nonce()));
-        let mut hasher = blake3::Hasher::new();
+        let mut total = blake3::Hasher::new();
+        let mut ok = true;
+        let (mut net, mut reused) = (0u64, 0u64);
         {
             let mut out = BufWriter::new(fs::File::create(&tmp)?);
-            let mut limited = (&mut conn.r).take(size);
-            let mut buf = vec![0u8; 256 * 1024];
-            loop {
-                let n = limited.read(&mut buf)?;
-                if n == 0 {
-                    break;
+            let mut handles = HashMap::new();
+            let mut buf = Vec::new();
+            for (i, b) in p.remote.blocks.iter().enumerate() {
+                buf.resize(b.size as usize, 0);
+                if want.contains(&(i as u32)) {
+                    // Sempre consome os bytes da rede, mesmo se o arquivo já falhou.
+                    conn.r.read_exact(&mut buf)?;
+                    net += u64::from(b.size);
+                    ok &= index::block_hash(&buf) == b.hash;
+                } else if ok {
+                    let found = blocks.get(&b.hash).is_some_and(|src| read_local_block(&mut handles, src, &mut buf, &b.hash));
+                    ok &= found;
+                    reused += u64::from(b.size);
                 }
-                hasher.update(&buf[..n]);
-                out.write_all(&buf[..n])?;
+                if ok {
+                    total.update(&buf);
+                    out.write_all(&buf)?;
+                }
             }
             out.flush()?;
         }
-        if let Err(err) = place_file(root, idx, planned, &rel, size, &tmp, hasher.finalize(), stats) {
-            println!("  ! {rel}: {err:#}");
-            stats.skipped += 1;
+        stats.bytes_received += net;
+        stats.bytes_reused += reused;
+        let result = if ok {
+            place_file(root, idx, p, &rel, &tmp, total.finalize(), stats)
+        } else {
+            Err(anyhow::anyhow!("pedaços mudaram durante a rodada, fica para a próxima"))
+        };
+        match result {
+            Ok(()) if reused > 0 => println!("  ↓ {rel} ({}% reaproveitado)", reused * 100 / (net + reused)),
+            Ok(()) => println!("  ↓ {rel}"),
+            Err(err) => {
+                println!("  ! {rel}: {err:#}");
+                stats.skipped += 1;
+            }
         }
         let _ = fs::remove_file(&tmp);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn place_file(
-    root: &Path,
-    idx: &mut Index,
-    planned: &BTreeMap<String, Planned>,
-    rel: &str,
-    size: u64,
-    tmp: &Path,
-    hash: blake3::Hash,
-    stats: &mut Stats,
-) -> Result<()> {
-    let Some(p) = planned.get(rel) else { bail!("arquivo não pedido, descartado") };
+fn place_file(root: &Path, idx: &mut Index, p: &Planned, rel: &str, tmp: &Path, hash: blake3::Hash, stats: &mut Stats) -> Result<()> {
     let Action::Download { conflict } = p.action else { bail!("arquivo não pedido, descartado") };
+    let size = fs::metadata(tmp)?.len();
     if size != p.remote.size || hash.to_hex().as_str() != p.remote.hash {
         bail!("mudou no outro PC durante o envio, fica para a próxima");
     }
@@ -288,16 +385,20 @@ fn place_file(
     };
     idx.files.insert(
         rel.to_string(),
-        Entry { size, mtime: actual_mtime, hash: p.remote.hash.clone(), deleted: false, vv },
+        Entry { size, mtime: actual_mtime, hash: p.remote.hash.clone(), deleted: false, vv, blocks: p.remote.blocks.clone() },
     );
-    println!("  ↓ {rel}");
     stats.received += 1;
     Ok(())
 }
 
-/// Aplica o que não precisa de transferência: exclusões e ajustes de versão.
-fn apply_local(root: &Path, idx: &mut Index, planned: &BTreeMap<String, Planned>, stats: &mut Stats) {
+/// Aplica o que não precisa de transferência. Com `deletes = false` só ajusta
+/// versões; as exclusões rodam depois da transferência, porque o arquivo apagado
+/// pode ser a fonte dos pedaços de outro (é o que acontece num renomear).
+fn apply_local(root: &Path, idx: &mut Index, planned: &BTreeMap<String, Planned>, stats: &mut Stats, deletes: bool) {
     for (rel, p) in planned {
+        if deletes != (p.action == Action::Delete) {
+            continue;
+        }
         let vv = match &p.local {
             Some(l) => merge(&l.vv, &p.remote.vv),
             None => p.remote.vv.clone(),
@@ -328,16 +429,10 @@ fn apply_local(root: &Path, idx: &mut Index, planned: &BTreeMap<String, Planned>
     }
 }
 
-/// Uma rodada completa: autentica, escaneia, troca índices, transfere e grava.
-pub fn session(stream: TcpStream, root: &Path, psk: &[u8; 32], initiator: bool) -> Result<Stats> {
-    stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_nodelay(true)?;
-    let (reader, writer) = secure::handshake(stream, psk, initiator)?;
-    let mut conn = Conn { r: BufReader::with_capacity(64 * 1024, reader), w: writer, initiator };
-
+/// Uma rodada completa sobre uma conexão já aberta: escaneia, troca índices,
+/// transfere só os pedaços que faltam e grava o índice.
+pub fn sync_round(conn: &mut Conn, root: &Path, their_device: &str) -> Result<Stats> {
     let mut idx = Index::load(root)?;
-    let their_device = hello(&mut conn, &idx.device)?;
     let changed = idx.scan(root)?;
     if changed > 0 {
         println!("  {changed} mudança(s) local(is) detectada(s)");
@@ -347,34 +442,42 @@ pub fn session(stream: TcpStream, root: &Path, psk: &[u8; 32], initiator: bool) 
     let Msg::Index { files: remote } = conn.exchange(&Msg::Index { files: idx.files.clone() })? else {
         bail!("esperava Index");
     };
-    let planned = plan(&idx, &remote, &their_device);
+    let planned = plan(&idx, &remote, their_device);
     let mut stats = Stats::default();
-    apply_local(root, &mut idx, &planned, &mut stats);
+    let blocks = local_blocks(root, &idx);
+    apply_local(root, &mut idx, &planned, &mut stats, false);
     idx.save(root)?;
 
-    let wants: Vec<String> = planned
-        .iter()
-        .filter(|(_, p)| matches!(p.action, Action::Download { .. }))
-        .filter(|(rel, _)| {
-            let ok = safe_join(root, rel).is_some() && !(cfg!(windows) && invalid_on_windows(rel));
-            if !ok {
-                println!("  ! {rel}: nome não permitido neste sistema, ignorado");
-            }
-            ok
-        })
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    let Msg::Want { paths: their_wants } = conn.exchange(&Msg::Want { paths: wants })? else {
+    let mut requested = BTreeMap::new();
+    for (rel, p) in planned.iter().filter(|(_, p)| matches!(p.action, Action::Download { .. })) {
+        if safe_join(root, rel).is_none() || (cfg!(windows) && invalid_on_windows(rel)) {
+            println!("  ! {rel}: nome não permitido neste sistema, ignorado");
+            continue;
+        }
+        let missing: Vec<u32> = p
+            .remote
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| !blocks.contains_key(&b.hash))
+            .map(|(i, _)| i as u32)
+            .collect();
+        requested.insert(rel.clone(), missing);
+    }
+    let wants: Vec<WantFile> =
+        requested.iter().map(|(path, blocks)| WantFile { path: path.clone(), blocks: blocks.clone() }).collect();
+    let Msg::Want { files: their_wants } = conn.exchange(&Msg::Want { files: wants })? else {
         bail!("esperava Want");
     };
 
-    if initiator {
-        send_files(&mut conn, root, &idx, &their_wants, &mut stats)?;
-        recv_files(&mut conn, root, &mut idx, &planned, &mut stats)?;
+    if conn.initiator {
+        send_files(conn, root, &idx, &their_wants, &mut stats)?;
+        recv_files(conn, root, &mut idx, &planned, &requested, &blocks, &mut stats)?;
     } else {
-        recv_files(&mut conn, root, &mut idx, &planned, &mut stats)?;
-        send_files(&mut conn, root, &idx, &their_wants, &mut stats)?;
+        recv_files(conn, root, &mut idx, &planned, &requested, &blocks, &mut stats)?;
+        send_files(conn, root, &idx, &their_wants, &mut stats)?;
     }
+    apply_local(root, &mut idx, &planned, &mut stats, true);
     idx.save(root)?;
     Ok(stats)
 }
@@ -386,7 +489,7 @@ mod tests {
 
     fn entry(hash: &str, mtime: u64, vv: &[(&str, u64)]) -> Entry {
         let vv: VersionVector = vv.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        Entry { size: 1, mtime, hash: hash.into(), deleted: hash.is_empty(), vv }
+        Entry { size: 1, mtime, hash: hash.into(), deleted: hash.is_empty(), vv, blocks: vec![] }
     }
 
     fn local(files: &[(&str, Entry)]) -> Index {

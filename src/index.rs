@@ -4,7 +4,6 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
@@ -25,6 +24,40 @@ pub struct Entry {
     /// Tombstone: o arquivo foi apagado, e essa exclusão precisa se propagar.
     pub deleted: bool,
     pub vv: VersionVector,
+    /// Pedaços do arquivo (content-defined chunking), na ordem.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Block {
+    /// 128 bits do BLAKE3 do pedaço, em hex.
+    pub hash: String,
+    pub size: u32,
+}
+
+/// Tamanhos do FastCDC: mínimo, médio e máximo de cada pedaço.
+const CDC_MIN: usize = 16 * 1024;
+const CDC_AVG: usize = 64 * 1024;
+const CDC_MAX: usize = 256 * 1024;
+
+pub fn block_hash(data: &[u8]) -> String {
+    blake3::hash(data).to_hex()[..32].to_string()
+}
+
+/// Lê o arquivo uma vez e devolve o hash completo e a lista de pedaços.
+/// Os cortes dependem do conteúdo, então inserir bytes no meio do arquivo só
+/// muda os pedaços ao redor da edição; o resto continua igual e não é reenviado.
+pub fn chunk_file(path: &Path) -> Result<(String, Vec<Block>)> {
+    let file = fs::File::open(path)?;
+    let mut total = blake3::Hasher::new();
+    let mut blocks = Vec::new();
+    for chunk in fastcdc::v2020::StreamCDC::new(file, CDC_MIN, CDC_AVG, CDC_MAX) {
+        let chunk = chunk.map_err(|e| anyhow::anyhow!("{e}"))?;
+        total.update(&chunk.data);
+        blocks.push(Block { hash: block_hash(&chunk.data), size: chunk.length as u32 });
+    }
+    Ok((total.finalize().to_hex().to_string(), blocks))
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -125,20 +158,6 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-pub fn hash_file(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hasher = blake3::Hasher::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().to_hex().to_string())
-}
-
 fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
     getrandom::getrandom(&mut buf).expect("gerador aleatório do sistema");
@@ -217,12 +236,13 @@ impl Index {
 
             if let Some(old) = self.files.get(&rel)
                 && !old.deleted
+                && (old.size == 0 || !old.blocks.is_empty())
                 && old.size == size
                 && old.mtime == mtime
             {
                 continue;
             }
-            let hash = match hash_file(item.path()) {
+            let (hash, blocks) = match chunk_file(item.path()) {
                 Ok(h) => h,
                 Err(err) => {
                     eprintln!("aviso: não consegui ler {rel}: {err}");
@@ -232,14 +252,14 @@ impl Index {
             let old = self.files.get(&rel).cloned();
             let entry = match old {
                 // Só o mtime mudou: atualiza sem criar versão nova.
-                Some(old) if !old.deleted && old.hash == hash => Entry { size, mtime, ..old },
+                Some(old) if !old.deleted && old.hash == hash => Entry { size, mtime, blocks, ..old },
                 Some(old) => {
                     changed += 1;
-                    Entry { size, mtime, hash, deleted: false, vv: self.bump(&old.vv) }
+                    Entry { size, mtime, hash, deleted: false, vv: self.bump(&old.vv), blocks }
                 }
                 None => {
                     changed += 1;
-                    Entry { size, mtime, hash, deleted: false, vv: self.bump(&BTreeMap::new()) }
+                    Entry { size, mtime, hash, deleted: false, vv: self.bump(&BTreeMap::new()), blocks }
                 }
             };
             self.files.insert(rel, entry);
@@ -259,6 +279,7 @@ impl Index {
                 hash: String::new(),
                 deleted: true,
                 vv: self.bump(&old.vv),
+                blocks: Vec::new(),
             };
             self.files.insert(rel, tomb);
             changed += 1;
@@ -291,6 +312,33 @@ mod tests {
         assert!(safe_join(root, "a\\b").is_none());
         assert!(safe_join(root, ".espelho/index.json").is_none());
         assert!(safe_join(root, "docs/ok.txt").is_some());
+    }
+
+    #[test]
+    fn edicao_no_meio_reaproveita_quase_todos_os_pedacos() {
+        let dir = std::env::temp_dir().join(format!("espelho-cdc-{}", random_nonce()));
+        fs::create_dir_all(&dir).unwrap();
+        // 4 MB pseudoaleatórios (xorshift), sem dependência extra.
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut data: Vec<u8> = (0..4_000_000)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect();
+        let path = dir.join("f.bin");
+        fs::write(&path, &data).unwrap();
+        let (_, antes) = chunk_file(&path).unwrap();
+        data.splice(2_000_000..2_000_000, b"INSERIDO NO MEIO".iter().copied());
+        fs::write(&path, &data).unwrap();
+        let (_, depois) = chunk_file(&path).unwrap();
+        let velhos: HashSet<_> = antes.iter().map(|b| &b.hash).collect();
+        let novos = depois.iter().filter(|b| !velhos.contains(&b.hash)).count();
+        fs::remove_dir_all(&dir).ok();
+        assert!(antes.len() > 30, "esperava dezenas de pedaços, veio {}", antes.len());
+        assert!(novos <= 2, "só os pedaços em volta da edição deveriam mudar, mudaram {novos}");
     }
 
     #[test]

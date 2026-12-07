@@ -22,9 +22,15 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
 
 ## Como funciona
 
-- **Índice** (`.espelho/index.json`): cada arquivo tem tamanho, mtime, hash BLAKE3 e um **vetor de versão**.
-  Só recalcula o hash quando tamanho ou mtime mudam.
-- **Rodada**: autenticação → scan → troca de índices → plano → transferência → grava o índice.
+- **Índice** (`.espelho/index.json`): cada arquivo tem tamanho, mtime, hash BLAKE3, um **vetor de versão** e a
+  lista de **pedaços** (FastCDC, 16–256 KiB, média 64 KiB). Só relê o arquivo quando tamanho ou mtime mudam.
+- **Rodada**: handshake → scan → troca de índices → plano → transferência → exclusões → grava o índice.
+- **Só o que falta** (delta): o receptor pede apenas os pedaços que não tem em **nenhum** arquivo local e monta o
+  resto copiando do disco, conferindo o hash de cada pedaço. Editar o meio de um arquivo grande manda só os
+  pedaços em volta da edição; renomear ou mover não retransmite nada.
+- **Na hora** (`watch.rs`): o cliente observa a pasta (ReadDirectoryChangesW/FSEvents/inotify) e sincroniza
+  ~1 s depois que ela fica quieta. Ele também mantém uma conexão de avisos com o servidor, que avisa quando a
+  pasta *dele* muda. `--intervalo` (padrão 60 s) virou só uma verificação geral de segurança.
 - **Regras** (`sync::plan`, determinísticas, então os dois lados concordam):
   - versão remota mais nova → baixa; local mais nova → o outro lado baixa;
   - exclusão vira **tombstone** e se propaga;
@@ -44,8 +50,9 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
 
 1. A segurança depende da força da senha: quem capturar um handshake pode tentar adivinhá-la offline (o Argon2id
    torna isso caro, não impossível). Próximo passo: chaves fixas por dispositivo (Noise XX) com pareamento por QR.
-2. Envia o arquivo inteiro (ainda sem blocos/delta) e sem compressão.
-3. Varredura periódica (`--intervalo`), ainda sem watcher do sistema.
+2. Pedaços vão sem compressão (zstd seria o próximo ganho para texto).
+3. Cada rodada ainda reescaneia a pasta toda (só relê arquivos alterados, mas lista todos); pastas enormes
+   pediriam usar os caminhos do evento do watcher.
 4. Pastas vazias não são sincronizadas; colisões só de maiúsculas/minúsculas não são detectadas.
 5. Só dois PCs, IP manual (sem descoberta mDNS), sem acesso pela internet (relay).
 6. Sem interface gráfica (planejado: Tauri com ícone na bandeja).
