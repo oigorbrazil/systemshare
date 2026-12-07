@@ -1,12 +1,12 @@
-//! Linha de comando do SystemDesk.
+//! Linha de comando do System Share.
 //!
-//!   systemdesk servir   <pasta> --chave <senha> [--porta 47800]
-//!   systemdesk conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]
-//!   systemdesk status   <pasta>
+//!   systemshare servir   <pasta> --chave <senha> [--porta 47800]
+//!   systemshare conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]
+//!   systemshare status   <pasta>
 
 use anyhow::{Context, Result, bail};
-use systemdesk::engine::{self, Config, Estado, Evento, Papel};
-use systemdesk::index::Index;
+use systemshare::engine::{self, Config, Estado, Evento, Papel};
+use systemshare::index::Index;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -71,7 +71,7 @@ fn printer() -> engine::Emit {
 }
 
 fn run(cfg: Config) -> Result<()> {
-    println!("SystemDesk: pasta {}", cfg.pasta.display());
+    println!("System Share: pasta {}", cfg.pasta.display());
     let _handle = engine::iniciar(cfg, printer())?;
     loop {
         std::thread::park();
@@ -109,9 +109,9 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "uso:\n  systemdesk servir   <pasta> --chave <senha> [--porta {}]\n  \
-                 systemdesk conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]\n  \
-                 systemdesk status   <pasta>",
+                "uso:\n  systemshare servir   <pasta> --chave <senha> [--porta {}]\n  \
+                 systemshare conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]\n  \
+                 systemshare status   <pasta>",
                 engine::PORTA_PADRAO
             );
             std::process::exit(2);

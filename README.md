@@ -1,11 +1,11 @@
-# SystemDesk
+# System Share
 
 Mantém uma pasta igual em dois PCs (Windows ↔ macOS ↔ Linux), direto pela rede, sem nuvem.
 
 ## App (Tauri)
 
 ```
-cargo run -p systemdesk-app          # rodar em desenvolvimento
+cargo run -p systemshare-app          # rodar em desenvolvimento
 cargo install tauri-cli; cd app; cargo tauri build   # gerar o instalador (.msi/.exe, .dmg)
 ```
 
@@ -13,7 +13,7 @@ Uma janela só: estado (este PC ↔ outro PC), pasta, atividade recente e, em **
 ("Espera o outro PC" ou "Conecta no outro PC"), endereço e senha (com botão para gerar uma). Em português e inglês.
 
 - Fechar a janela só esconde: o app continua na **bandeja** sincronizando. Clique no ícone para abrir; "Sair" encerra.
-- A configuração fica em `%APPDATA%\app.systemdesk.sync\config.json` (macOS: `~/Library/Application Support/app.systemdesk.sync/`).
+- A configuração fica em `%APPDATA%\app.systemshare.sync\config.json` (macOS: `~/Library/Application Support/app.systemshare.sync/`).
   Se ela existe, o app já começa sincronizando ao abrir.
 - A UI é HTML/CSS/JS puro em `app/ui/`; abrir `index.html?demo=sincronizado` num navegador mostra dados de exemplo.
 
@@ -22,22 +22,22 @@ Uma janela só: estado (este PC ↔ outro PC), pasta, atividade recente e, em **
 No PC que fica esperando (ex.: o Mac):
 
 ```
-systemdesk servir ~/Pasta --chave "uma senha longa"
+systemshare servir ~/Pasta --chave "uma senha longa"
 ```
 
 No outro PC (ex.: o Windows):
 
 ```
-systemdesk conectar C:\Pasta 192.168.0.20:47800 --chave "uma senha longa"
+systemshare conectar C:\Pasta 192.168.0.20:47800 --chave "uma senha longa"
 ```
 
-`systemdesk status <pasta>` mostra o ID do dispositivo e quantos arquivos estão no índice.
+`systemshare status <pasta>` mostra o ID do dispositivo e quantos arquivos estão no índice.
 
 Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `cargo build --target aarch64-apple-darwin`).
 
 ## Como funciona
 
-- **Índice** (`.systemdesk/index.json`): cada arquivo tem tamanho, mtime, hash BLAKE3, um **vetor de versão** e a
+- **Índice** (`.systemshare/index.json`): cada arquivo tem tamanho, mtime, hash BLAKE3, um **vetor de versão** e a
   lista de **pedaços** (FastCDC, 16–256 KiB, média 64 KiB). Só relê o arquivo quando tamanho ou mtime mudam.
 - **Rodada**: handshake → scan → troca de índices → plano → transferência → exclusões → grava o índice.
 - **Só o que falta** (delta): o receptor pede apenas os pedaços que não tem em **nenhum** arquivo local e monta o
@@ -53,12 +53,12 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
   - edição vence exclusão concorrente;
   - mesmo conteúdo → só ajusta a versão.
 - **Segurança dos dados**: escrita em arquivo temporário + rename, hash conferido antes de aplicar, arquivo que
-  mudou durante a rodada é adiado, e tudo que é sobrescrito ou apagado vai para `.systemdesk/lixeira/`.
+  mudou durante a rodada é adiado, e tudo que é sobrescrito ou apagado vai para `.systemshare/lixeira/`.
 - **Criptografia** (`secure.rs`): Noise `NNpsk0_25519_ChaChaPoly_BLAKE2s`. Chaves efêmeras X25519 a cada rodada
   (sigilo futuro) misturadas com uma chave pré-compartilhada derivada da senha por **Argon2id**. Quem não sabe a
   senha não completa o handshake; todo o tráfego (índice, nomes e conteúdo) vai cifrado com ChaCha20-Poly1305,
   e quadros adulterados, repetidos ou fora de ordem são recusados. A senha nunca trafega.
-- **Ignorados**: `.systemdesk`, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`.
+- **Ignorados**: `.systemshare`, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`.
   Nomes inválidos no Windows são recusados ao receber no Windows. Caminhos com `..` são rejeitados.
 
 ## Limitações conhecidas (próximas etapas)

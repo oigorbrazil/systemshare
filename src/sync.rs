@@ -18,7 +18,7 @@ use std::time::{Duration, UNIX_EPOCH};
 pub enum Action {
     /// Baixar a versão remota. `conflict`: antes, guardar a cópia local com outro nome.
     Download { conflict: bool },
-    /// Apagar o arquivo local (vai para a lixeira do SystemDesk).
+    /// Apagar o arquivo local (vai para a lixeira do System Share).
     Delete,
     /// Conteúdo já igual: só atualizar o vetor de versão.
     Adopt,
@@ -191,7 +191,7 @@ pub fn open(stream: TcpStream, psk: &[u8; 32], initiator: bool, device: &str, mo
         bail!("esperava Hello");
     };
     if their_device == device {
-        bail!("o outro lado tem o mesmo ID de dispositivo (pasta copiada com .systemdesk?)");
+        bail!("o outro lado tem o mesmo ID de dispositivo (pasta copiada com .systemshare?)");
     }
     Ok((conn, their_device, their_mode))
 }

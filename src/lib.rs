@@ -1,4 +1,4 @@
-//! SystemDesk: mantém uma pasta igual em dois PCs (Windows, macOS ou Linux).
+//! System Share: mantém uma pasta igual em dois PCs (Windows, macOS ou Linux).
 
 pub mod engine;
 pub mod index;

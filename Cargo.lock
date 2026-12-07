@@ -3629,7 +3629,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "systemdesk"
+name = "systemshare"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3646,12 +3646,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "systemdesk-app"
+name = "systemshare-app"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "systemdesk",
+ "systemshare",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
