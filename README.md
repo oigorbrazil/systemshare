@@ -13,7 +13,7 @@ Uma janela só: estado (este PC ↔ outro PC), pasta, atividade recente e, em **
 ("Espera o outro PC" ou "Conecta no outro PC"), endereço e senha (com botão para gerar uma). Em português e inglês.
 
 - Fechar a janela só esconde: o app continua na **bandeja** sincronizando. Clique no ícone para abrir; "Sair" encerra.
-- A configuração fica em `%APPDATA%app.espelho.syncconfig.json` (macOS: `~/Library/Application Support/app.espelho.sync/`).
+- A configuração fica em `%APPDATA%\app.espelho.sync\config.json` (macOS: `~/Library/Application Support/app.espelho.sync/`).
   Se ela existe, o app já começa sincronizando ao abrir.
 - A UI é HTML/CSS/JS puro em `app/ui/`; abrir `index.html?demo=sincronizado` num navegador mostra dados de exemplo.
 
