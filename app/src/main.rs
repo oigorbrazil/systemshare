@@ -2,18 +2,24 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod atualizacao;
+
+use atualizacao::Atualizacao;
 use systemshare::engine::{self, Config, Estado, Evento, Papel};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_LOG: usize = 200;
+/// Primeira verificação de atualização logo depois de abrir; depois, a cada 12 horas.
+const ATUALIZACAO_ESPERA: Duration = Duration::from_secs(20);
+const ATUALIZACAO_INTERVALO: Duration = Duration::from_secs(12 * 60 * 60);
 
 fn agora_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -49,6 +55,7 @@ struct Interno {
 struct AppState {
     interno: Arc<Mutex<Interno>>,
     bandeja: Mutex<Option<TrayIcon>>,
+    atualizacao: Mutex<Atualizacao>,
 }
 
 #[derive(Serialize)]
@@ -58,6 +65,7 @@ struct Visao {
     ip_local: Option<String>,
     este_pc: EstePc,
     porta_padrao: u16,
+    atualizacao: Atualizacao,
 }
 
 #[derive(Serialize)]
@@ -202,7 +210,45 @@ fn obter_visao(st: State<'_, AppState>) -> Visao {
         ip_local: engine::ip_local(),
         este_pc: EstePc { nome: nome_do_pc(), sistema: sistema(), dispositivo },
         porta_padrao: engine::PORTA_PADRAO,
+        atualizacao: atualizacao_atual(&st),
     }
+}
+
+fn atualizacao_atual(st: &AppState) -> Atualizacao {
+    let mut a = st.atualizacao.lock().unwrap().clone();
+    a.atual = atualizacao::VERSAO_ATUAL.into();
+    a
+}
+
+/// Consulta o GitHub, guarda o resultado e avisa a janela.
+fn checar_atualizacao(app: &AppHandle) -> Atualizacao {
+    let novo = atualizacao::verificar(agora_ms());
+    let st = app.state::<AppState>();
+    let mut guardado = st.atualizacao.lock().unwrap();
+    // Uma falha de rede não apaga o aviso de uma versão nova já encontrada.
+    if novo.erro.is_some() && guardado.disponivel {
+        guardado.erro = novo.erro.clone();
+        guardado.verificado_em = novo.verificado_em;
+    } else {
+        *guardado = novo;
+    }
+    let r = guardado.clone();
+    drop(guardado);
+    let _ = app.emit("systemshare-atualizacao", &r);
+    r
+}
+
+#[tauri::command]
+async fn verificar_atualizacao(app: AppHandle) -> Result<Atualizacao, String> {
+    tauri::async_runtime::spawn_blocking(move || checar_atualizacao(&app)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn abrir_pagina_atualizacao(url: String) -> Result<(), String> {
+    if !atualizacao::url_confiavel(&url) {
+        return Err("endereço fora do repositório do System Share".into());
+    }
+    abrir_externo(&url)
 }
 
 #[tauri::command]
@@ -231,6 +277,11 @@ async fn escolher_pasta(app: AppHandle) -> Option<String> {
 
 #[tauri::command]
 fn abrir_pasta(caminho: String) -> Result<(), String> {
+    abrir_externo(&caminho)
+}
+
+/// Abre uma pasta no gerenciador de arquivos ou um endereço no navegador padrão.
+fn abrir_externo(alvo: &str) -> Result<(), String> {
     let programa = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -238,7 +289,7 @@ fn abrir_pasta(caminho: String) -> Result<(), String> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(programa).arg(caminho).spawn().map(|_| ()).map_err(|e| e.to_string())
+    std::process::Command::new(programa).arg(alvo).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -271,7 +322,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![obter_visao, iniciar, parar, escolher_pasta, abrir_pasta, definir_idioma])
+        .invoke_handler(tauri::generate_handler![obter_visao, iniciar, parar, escolher_pasta, abrir_pasta, definir_idioma, verificar_atualizacao, abrir_pagina_atualizacao])
         .setup(|app| {
             let handle = app.handle().clone();
             let tray = TrayIconBuilder::with_id("systemshare")
@@ -291,6 +342,15 @@ fn main() {
                 })
                 .build(app)?;
             *app.state::<AppState>().bandeja.lock().unwrap() = Some(tray);
+
+            let verificador = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(ATUALIZACAO_ESPERA);
+                loop {
+                    checar_atualizacao(&verificador);
+                    std::thread::sleep(ATUALIZACAO_INTERVALO);
+                }
+            });
 
             // Já configurado: volta a sincronizar sozinho, escondido na bandeja.
             // Primeira vez: abre a janela para a configuração.

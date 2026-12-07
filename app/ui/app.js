@@ -37,6 +37,12 @@ const TEXTOS = {
     l_adiado: "Mudou durante a sincronização; vai na próxima.",
     l_locais: (n) => n === 1 ? "1 alteração encontrada neste PC" : `${n} alterações encontradas neste PC`,
     sistema: { Windows: "Windows", macOS: "macOS", Linux: "Linux" },
+    versao: (v) => `System Share ${v}`, verificarAtualizacao: "Verificar atualizações", verificando: "Verificando…",
+    verNovidades: "Ver novidades e baixar",
+    up_disponivel: (v) => `A versão ${v} do System Share está disponível.`,
+    up_em_dia: "Você está usando a versão mais recente.",
+    up_nenhuma: "Ainda não há versões publicadas.",
+    up_erro: "Não foi possível verificar agora. Confira a conexão com a internet.",
   },
   en: {
     estePc: "This PC", outroPc: "Other PC", pasta: "Folder", abrir: "Open", ultimaSync: "Last sync",
@@ -72,6 +78,12 @@ const TEXTOS = {
     l_adiado: "Changed during sync; it goes next round.",
     l_locais: (n) => n === 1 ? "1 change found on this PC" : `${n} changes found on this PC`,
     sistema: { Windows: "Windows", macOS: "macOS", Linux: "Linux" },
+    versao: (v) => `System Share ${v}`, verificarAtualizacao: "Check for updates", verificando: "Checking…",
+    verNovidades: "See what’s new and download",
+    up_disponivel: (v) => `System Share ${v} is available.`,
+    up_em_dia: "You’re on the latest version.",
+    up_nenhuma: "No versions have been published yet.",
+    up_erro: "Couldn’t check right now. Check your internet connection.",
   },
 };
 
@@ -90,6 +102,9 @@ const api = tauri
       abrirPasta: (caminho) => tauri.core.invoke("abrir_pasta", { caminho }),
       idioma: (i) => tauri.core.invoke("definir_idioma", { idioma: i }),
       ouvir: (fn) => tauri.event.listen("systemshare", (e) => fn(e.payload)),
+      verificarAtualizacao: () => tauri.core.invoke("verificar_atualizacao"),
+      abrirAtualizacao: (url) => tauri.core.invoke("abrir_pagina_atualizacao", { url }),
+      ouvirAtualizacao: (fn) => tauri.event.listen("systemshare-atualizacao", (e) => fn(e.payload)),
     }
   : demoApi(new URLSearchParams(location.search).get("demo") || "sincronizado");
 
@@ -97,6 +112,9 @@ const api = tauri
 
 let visao = null;
 let pastaEscolhida = "";
+let atualizacao = null;
+let verificandoManual = false;
+let mostrarResultado = false;
 const $ = (id) => document.getElementById(id);
 
 const ICONES = {
@@ -265,9 +283,44 @@ function desenharPapel() {
 
 function desenharTudo() {
   aplicarTextos();
+  desenharAtualizacao();
   desenharEstado();
   desenharLog();
   desenharPapel();
+}
+
+/* Aviso de versão nova no topo; no rodapé, a versão instalada e o resultado da verificação manual. */
+function desenharAtualizacao() {
+  const a = atualizacao;
+  $("versao-atual").textContent = T().versao(a?.atual || "");
+  const botao = $("verificar-atualizacao");
+  botao.disabled = verificandoManual;
+  botao.textContent = verificandoManual ? T().verificando : T().verificarAtualizacao;
+
+  const novo = Boolean(a?.disponivel && a.url);
+  $("aviso-atualizacao").hidden = !novo;
+  if (novo) $("aviso-texto").textContent = T().up_disponivel(a.ultima);
+
+  const status = $("versao-status");
+  status.dataset.tom = "";
+  if (!mostrarResultado || verificandoManual || !a?.verificado_em) status.textContent = "";
+  else if (a.disponivel) { status.textContent = T().up_disponivel(a.ultima); status.dataset.tom = "novo"; }
+  else if (a.erro) status.textContent = T().up_erro;
+  else if (!a.ultima) status.textContent = T().up_nenhuma;
+  else status.textContent = T().up_em_dia;
+}
+
+async function verificarAgora() {
+  verificandoManual = true;
+  mostrarResultado = true;
+  desenharAtualizacao();
+  try {
+    atualizacao = await api.verificarAtualizacao();
+  } catch {
+    atualizacao = { ...(atualizacao || {}), erro: "falha", verificado_em: Date.now() };
+  }
+  verificandoManual = false;
+  desenharAtualizacao();
 }
 
 /* A assinatura: a mancha surge na metade de origem e se imprime na outra. */
@@ -390,6 +443,8 @@ function ligar() {
     desenharEstado();
     $("config").open = true;
   });
+  $("verificar-atualizacao").addEventListener("click", verificarAgora);
+  $("baixar-atualizacao").addEventListener("click", () => atualizacao?.url && api.abrirAtualizacao(atualizacao.url));
   $("abrir-pasta").addEventListener("click", () => visao.config && api.abrirPasta(visao.config.pasta));
   document.querySelectorAll(".idioma button").forEach((b) =>
     b.addEventListener("click", () => {
@@ -405,11 +460,16 @@ function ligar() {
 
 async function iniciarJanela() {
   visao = await api.visao();
+  atualizacao = visao.atualizacao || null;
   api.idioma(idioma).catch(() => {});
   desenharFormulario();
   desenharTudo();
   ligar();
   api.ouvir(aoEvento);
+  api.ouvirAtualizacao((a) => {
+    atualizacao = a;
+    desenharAtualizacao();
+  });
 }
 
 iniciarJanela();
@@ -430,11 +490,13 @@ function demoApi(cenario) {
     config: cfg,
     ip_local: "192.168.0.14",
     porta_padrao: 47800,
+    atualizacao: { atual: "0.1.0", ultima: cenario === "atualizacao" ? "0.2.0" : null, disponivel: cenario === "atualizacao", url: "https://github.com/oigorbrazil/systemshare/releases/tag/v0.2.0", verificado_em: agora - 60e3, erro: null },
     este_pc: { nome: "ANA-NOTEBOOK", sistema: "Windows", dispositivo: "a91f03be55d2c7e1" },
     instantaneo: { rodando: true, estado: "sincronizado", detalhe: "Conectado a 192.168.0.20", ultima_rodada: agora - 40e3, ultima_mudanca: agora - 40e3, par_dispositivo: "3fa1c2d9e8b74a60", par_endereco: "192.168.0.20", log },
   };
   const cenarios = {
     sincronizado: {},
+    atualizacao: {},
     primeira: { config: null, este_pc: { ...base.este_pc, dispositivo: null }, instantaneo: { rodando: false, estado: null, detalhe: "", ultima_rodada: null, par_dispositivo: null, par_endereco: null, log: [] } },
     aguardando: { instantaneo: { ...base.instantaneo, estado: "aguardando", detalhe: "Aguardando", par_dispositivo: null, par_endereco: null, log: [] } },
     erro: { config: { ...cfg, papel: { tipo: "cliente", endereco: "192.168.0.20:47800", intervalo: 60 } }, instantaneo: { ...base.instantaneo, estado: "sem_conexao", detalhe: "o outro PC recusou a conexão (senha de pareamento diferente ou versão incompatível): failed to fill whole buffer", par_dispositivo: null, par_endereco: null } },
@@ -447,6 +509,9 @@ function demoApi(cenario) {
     escolherPasta: async () => "C:\\Users\\ana\\Documentos\\Projetos",
     abrirPasta: async () => {},
     idioma: async () => {},
+    verificarAtualizacao: () => new Promise((ok) => setTimeout(() => ok(structuredClone(v.atualizacao)), 700)),
+    abrirAtualizacao: async () => {},
+    ouvirAtualizacao: () => {},
     ouvir: (fn) => {
       if (cenario === "sincronizado") setTimeout(() => fn({ tipo: "rodada", stats: { received: 1, sent: 0, deleted: 0, conflicts: 0, skipped: 0 } }), 600);
     },

@@ -15,6 +15,11 @@ Uma janela só: estado (este PC ↔ outro PC), pasta, atividade recente e, em **
 - Fechar a janela só esconde: o app continua na **bandeja** sincronizando. Clique no ícone para abrir; "Sair" encerra.
 - A configuração fica em `%APPDATA%\app.systemshare.sync\config.json` (macOS: `~/Library/Application Support/app.systemshare.sync/`).
   Se ela existe, o app já começa sincronizando ao abrir.
+- **Atualizações**: 20 s depois de abrir e a cada 12 h, o app consulta a última versão publicada em
+  [Releases](https://github.com/oigorbrazil/systemshare/releases) (sem enviar nada além do número da versão). Se houver
+  uma mais nova, aparece um aviso com o link da página dela; no rodapé há "Verificar atualizações". Para publicar uma
+  versão: suba `version` em `app/Cargo.toml` e `app/tauri.conf.json`, gere os instaladores e crie um release com a tag
+  `vX.Y.Z` (ex.: `gh release create v0.2.0 instaladores/*`).
 - A UI é HTML/CSS/JS puro em `app/ui/`; abrir `index.html?demo=sincronizado` num navegador mostra dados de exemplo.
 
 ## Linha de comando

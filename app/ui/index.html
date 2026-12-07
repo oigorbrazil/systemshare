@@ -22,6 +22,12 @@
   </header>
 
   <main>
+    <aside class="aviso-atualizacao" id="aviso-atualizacao" role="status" hidden>
+      <svg class="aviso-icone" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4"/></svg>
+      <p id="aviso-texto"></p>
+      <button type="button" class="link" id="baixar-atualizacao" data-t="verNovidades">Ver novidades e baixar</button>
+    </aside>
+
     <section class="diptico" aria-labelledby="estado-texto">
       <article class="placa" id="placa-este">
         <h2 class="placa-titulo" data-t="estePc">Este PC</h2>
@@ -130,6 +136,12 @@
         </div>
       </form>
     </details>
+
+    <footer class="versao">
+      <span id="versao-atual">System Share</span>
+      <button type="button" class="link" id="verificar-atualizacao" data-t="verificarAtualizacao">Verificar atualizações</button>
+      <span class="versao-status" id="versao-status" aria-live="polite"></span>
+    </footer>
   </main>
 
   <script src="app.js"></script>

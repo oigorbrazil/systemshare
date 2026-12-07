@@ -429,3 +429,31 @@ input[aria-invalid="true"] { border-color: var(--erro); }
   *, *::before { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
   .mancha.ativa { animation: none; }
 }
+
+/* Atualização: aviso discreto no topo e versão no rodapé. */
+.aviso-atualizacao {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  background: var(--ultramar-claro);
+  border-left: 3px solid var(--ultramar);
+  border-radius: var(--raio);
+  padding: var(--s2) var(--s3);
+}
+.aviso-atualizacao p { margin: 0; flex: 1 1 12em; color: var(--tinta); }
+.aviso-icone { width: 14px; height: 14px; align-self: center; fill: none; stroke: var(--ultramar); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.versao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin-top: var(--s5);
+  color: var(--tinta-3);
+  font-size: var(--t-pequeno);
+  font-variant-numeric: tabular-nums;
+}
+.versao-status { flex-basis: 100%; }
+.versao-status:empty { display: none; }
+.versao-status[data-tom="novo"] { color: var(--ultramar); font-weight: 600; }
