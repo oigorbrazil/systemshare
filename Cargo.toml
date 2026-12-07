@@ -1,5 +1,5 @@
 [package]
-name = "espelho"
+name = "systemdesk"
 version = "0.1.0"
 edition = "2024"
 description = "Mantém uma pasta igual em dois computadores, direto pela rede, sem nuvem"

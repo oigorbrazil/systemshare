@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Espelho",
+  "productName": "SystemDesk",
   "version": "0.1.0",
-  "identifier": "app.espelho.sync",
+  "identifier": "app.systemdesk.sync",
   "build": {
     "frontendDist": "ui"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Espelho",
+        "title": "SystemDesk",
         "width": 460,
         "height": 720,
         "minWidth": 400,

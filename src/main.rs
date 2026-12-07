@@ -1,12 +1,12 @@
-//! Linha de comando do Espelho.
+//! Linha de comando do SystemDesk.
 //!
-//!   espelho servir   <pasta> --chave <senha> [--porta 47800]
-//!   espelho conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]
-//!   espelho status   <pasta>
+//!   systemdesk servir   <pasta> --chave <senha> [--porta 47800]
+//!   systemdesk conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]
+//!   systemdesk status   <pasta>
 
 use anyhow::{Context, Result, bail};
-use espelho::engine::{self, Config, Estado, Evento, Papel};
-use espelho::index::Index;
+use systemdesk::engine::{self, Config, Estado, Evento, Papel};
+use systemdesk::index::Index;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -71,7 +71,7 @@ fn printer() -> engine::Emit {
 }
 
 fn run(cfg: Config) -> Result<()> {
-    println!("Espelho: pasta {}", cfg.pasta.display());
+    println!("SystemDesk: pasta {}", cfg.pasta.display());
     let _handle = engine::iniciar(cfg, printer())?;
     loop {
         std::thread::park();
@@ -109,9 +109,9 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "uso:\n  espelho servir   <pasta> --chave <senha> [--porta {}]\n  \
-                 espelho conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]\n  \
-                 espelho status   <pasta>",
+                "uso:\n  systemdesk servir   <pasta> --chave <senha> [--porta {}]\n  \
+                 systemdesk conectar <pasta> <host:porta> --chave <senha> [--intervalo 60]\n  \
+                 systemdesk status   <pasta>",
                 engine::PORTA_PADRAO
             );
             std::process::exit(2);

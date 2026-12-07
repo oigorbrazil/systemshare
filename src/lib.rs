@@ -1,4 +1,4 @@
-//! Espelho: mantém uma pasta igual em dois PCs (Windows, macOS ou Linux).
+//! SystemDesk: mantém uma pasta igual em dois PCs (Windows, macOS ou Linux).
 
 pub mod engine;
 pub mod index;

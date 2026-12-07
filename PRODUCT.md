@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Rust engine (`espelho` crate) + Tauri 2 shell in `app/`, UI in plain static HTML/CSS/JS (no frontend build step).
+Rust engine (`systemdesk` crate) + Tauri 2 shell in `app/`, UI in plain static HTML/CSS/JS (no frontend build step).
 
 ## Users
 
@@ -18,7 +18,7 @@ The general public: anyone who wants one folder kept identical across two comput
 
 ## Product Purpose
 
-Espelho keeps a folder identical on two computers, directly over the network. Success means the user sets it up once and then forgets it: files edited on one machine appear on the other within seconds, nothing is lost, and conflicts are kept as visible copies instead of being silently overwritten.
+SystemDesk keeps a folder identical on two computers, directly over the network. Success means the user sets it up once and then forgets it: files edited on one machine appear on the other within seconds, nothing is lost, and conflicts are kept as visible copies instead of being silently overwritten.
 
 ## Positioning
 
@@ -32,7 +32,7 @@ Direct device-to-device sync with no cloud and no account: the files never pass 
 
 ## Capabilities and Constraints
 
-- Two-way sync, deletions propagate, conflicts become `name (conflito <id> <date>).ext` copies, overwritten/deleted files go to `.espelho/lixeira/`.
+- Two-way sync, deletions propagate, conflicts become `name (conflito <id> <date>).ext` copies, overwritten/deleted files go to `.systemdesk/lixeira/`.
 - Instant sync via filesystem watcher plus server change notifications; periodic safety check.
 - Currently LAN/direct address only (no relay, no automatic discovery), exactly two computers, no compression.
 - Pairing password strength is the security boundary; minimum 8 characters.

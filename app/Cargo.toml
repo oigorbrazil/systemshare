@@ -1,15 +1,15 @@
 [package]
-name = "espelho-app"
+name = "systemdesk-app"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Espelho: mantém uma pasta igual em dois computadores"
+description = "SystemDesk: mantém uma pasta igual em dois computadores"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-espelho = { path = ".." }
+systemdesk = { path = ".." }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

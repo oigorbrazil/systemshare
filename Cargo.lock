@@ -973,35 +973,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "espelho"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "blake3",
- "fastcdc",
- "getrandom 0.2.17",
- "notify",
- "serde",
- "serde_json",
- "snow",
- "unicode-normalization",
- "walkdir",
-]
-
-[[package]]
-name = "espelho-app"
-version = "0.1.0"
-dependencies = [
- "espelho",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
 name = "event-listener"
 version = "5.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3655,6 +3626,35 @@ dependencies = [
  "pkg-config",
  "toml",
  "version-compare",
+]
+
+[[package]]
+name = "systemdesk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "blake3",
+ "fastcdc",
+ "getrandom 0.2.17",
+ "notify",
+ "serde",
+ "serde_json",
+ "snow",
+ "unicode-normalization",
+ "walkdir",
+]
+
+[[package]]
+name = "systemdesk-app"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "systemdesk",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
 ]
 
 [[package]]

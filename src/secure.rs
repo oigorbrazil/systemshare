@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 const PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
 /// Amarra o handshake à versão do protocolo: versões diferentes não se conectam.
-const PROLOGUE: &[u8] = b"espelho protocolo v3";
+const PROLOGUE: &[u8] = b"systemdesk protocolo v3";
 const MAX_NOISE_MSG: usize = 65_535;
 const TAG_LEN: usize = 16;
 /// Maior pedaço de texto puro que cabe num quadro Noise.
@@ -26,7 +26,7 @@ const CHUNK: usize = MAX_NOISE_MSG - TAG_LEN;
 pub fn derive_psk(secret: &str) -> Result<[u8; 32]> {
     let mut out = [0u8; 32];
     argon2::Argon2::default()
-        .hash_password_into(secret.as_bytes(), b"espelho-v2-pareamento", &mut out)
+        .hash_password_into(secret.as_bytes(), b"systemdesk-v2-pareamento", &mut out)
         .map_err(|e| anyhow!("falha ao derivar a chave: {e}"))?;
     Ok(out)
 }

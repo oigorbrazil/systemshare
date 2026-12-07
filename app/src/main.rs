@@ -1,8 +1,8 @@
-//! App de bandeja do Espelho: janela de estado e configuração sobre o motor.
+//! App de bandeja do SystemDesk: janela de estado e configuração sobre o motor.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use espelho::engine::{self, Config, Estado, Evento, Papel};
+use systemdesk::engine::{self, Config, Estado, Evento, Papel};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -105,11 +105,11 @@ fn salvar_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
 
 fn texto_bandeja(estado: Option<Estado>) -> &'static str {
     match estado {
-        Some(Estado::Sincronizado) => "Espelho: sincronizado",
-        Some(Estado::Sincronizando) => "Espelho: sincronizando…",
-        Some(Estado::Aguardando) => "Espelho: aguardando o outro PC",
-        Some(Estado::SemConexao) => "Espelho: sem conexão",
-        None => "Espelho: parado",
+        Some(Estado::Sincronizado) => "SystemDesk: sincronizado",
+        Some(Estado::Sincronizando) => "SystemDesk: sincronizando…",
+        Some(Estado::Aguardando) => "SystemDesk: aguardando o outro PC",
+        Some(Estado::SemConexao) => "SystemDesk: sem conexão",
+        None => "SystemDesk: parado",
     }
 }
 
@@ -154,7 +154,7 @@ fn ouvinte(app: AppHandle, interno: Arc<Mutex<Interno>>) -> engine::Emit {
         if let Some(e) = estado_mudou {
             atualizar_bandeja(&app, Some(e));
         }
-        let _ = app.emit("espelho", &ev);
+        let _ = app.emit("systemdesk", &ev);
     })
 }
 
@@ -195,7 +195,7 @@ fn iniciar_motor(app: &AppHandle, cfg: Config) -> Result<(), String> {
 #[tauri::command]
 fn obter_visao(st: State<'_, AppState>) -> Visao {
     let g = st.interno.lock().unwrap();
-    let dispositivo = g.config.as_ref().and_then(|c| espelho::index::Index::load(&c.pasta).ok()).map(|i| i.device);
+    let dispositivo = g.config.as_ref().and_then(|c| systemdesk::index::Index::load(&c.pasta).ok()).map(|i| i.device);
     Visao {
         config: g.config.clone(),
         instantaneo: g.inst.clone(),
@@ -252,7 +252,7 @@ fn definir_idioma(app: AppHandle, idioma: String) -> Result<(), String> {
 }
 
 fn menu_bandeja(app: &AppHandle, idioma: &str) -> tauri::Result<Menu<tauri::Wry>> {
-    let (abrir, sair) = if idioma == "en" { ("Open Espelho", "Quit") } else { ("Abrir o Espelho", "Sair") };
+    let (abrir, sair) = if idioma == "en" { ("Open SystemDesk", "Quit") } else { ("Abrir o SystemDesk", "Sair") };
     Menu::with_items(
         app,
         &[&MenuItem::with_id(app, "abrir", abrir, true, None::<&str>)?, &MenuItem::with_id(app, "sair", sair, true, None::<&str>)?],
@@ -274,7 +274,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![obter_visao, iniciar, parar, escolher_pasta, abrir_pasta, definir_idioma])
         .setup(|app| {
             let handle = app.handle().clone();
-            let tray = TrayIconBuilder::with_id("espelho")
+            let tray = TrayIconBuilder::with_id("systemdesk")
                 .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
                 .tooltip(texto_bandeja(None))
                 .menu(&menu_bandeja(&handle, "pt")?)
@@ -310,12 +310,12 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Fechar a janela só esconde: o Espelho continua na bandeja.
+            // Fechar a janela só esconde: o SystemDesk continua na bandeja.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
             }
         })
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Espelho");
+        .expect("erro ao iniciar o SystemDesk");
 }

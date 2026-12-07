@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
 
-/// Pasta de controle do Espelho dentro da pasta sincronizada.
-pub const META_DIR: &str = ".espelho";
+/// Pasta de controle do SystemDesk dentro da pasta sincronizada.
+pub const META_DIR: &str = ".systemdesk";
 
 /// Vetor de versão: dispositivo -> contador de mudanças feitas por ele.
 pub type VersionVector = BTreeMap<String, u64>;
@@ -310,13 +310,13 @@ mod tests {
         assert!(safe_join(root, "../fora.txt").is_none());
         assert!(safe_join(root, "/abs").is_none());
         assert!(safe_join(root, "a\\b").is_none());
-        assert!(safe_join(root, ".espelho/index.json").is_none());
+        assert!(safe_join(root, ".systemdesk/index.json").is_none());
         assert!(safe_join(root, "docs/ok.txt").is_some());
     }
 
     #[test]
     fn edicao_no_meio_reaproveita_quase_todos_os_pedacos() {
-        let dir = std::env::temp_dir().join(format!("espelho-cdc-{}", random_nonce()));
+        let dir = std::env::temp_dir().join(format!("systemdesk-cdc-{}", random_nonce()));
         fs::create_dir_all(&dir).unwrap();
         // 4 MB pseudoaleatórios (xorshift), sem dependência extra.
         let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
