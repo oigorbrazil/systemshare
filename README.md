@@ -72,3 +72,15 @@ Compilar: `cargo build --release`. No macOS, compile no próprio Mac (ou use `ca
 5. Só dois PCs, IP manual (sem descoberta mDNS), sem acesso pela internet (relay).
 6. A senha fica em texto puro no `config.json` do app (próximo passo: cofre do sistema — Credential Manager/Keychain).
 7. O app ainda não foi testado num Mac de verdade; não abre sozinho com o sistema.
+
+## Licença
+
+Código aberto sob **MIT ou Apache-2.0**, à sua escolha ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+É o padrão do ecossistema Rust: qualquer pessoa pode usar, modificar e redistribuir, inclusive em produtos
+comerciais, mantendo o aviso de copyright.
+
+Todas as dependências têm licenças permissivas e compatíveis (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CC0,
+BSL-1.0). Cinco usam MPL-2.0, que só exige publicar alterações feitas nos próprios arquivos delas. O
+funcionamento do RustDesk (AGPL) foi estudado como referência, mas nenhum código dele foi copiado.
+
+Contribuições enviadas a este projeto são aceitas sob as mesmas duas licenças, salvo aviso em contrário.
